@@ -72,8 +72,14 @@ const T = G.SC;
   const seen = new Set(); for (let n = 0; n < 10; n++) G.dailyList(day(n)).forEach((q) => seen.add(G.mainOf(q)));
   check("10日で今日の問題にほとんどの場面が出る（40以上）", seen.size >= 40, seen.size);
   { let err = ""; try { for (const k of ["2026-11-06", "2026-10-01", "2025-01-01"]) { G.dailyList(k); G.hardList(k); if (G.dayNo(k) !== 1) err = k + " #" + G.dayNo(k); } } catch (e) { err = e.message; } check("時計が第1回より前にずれていても今日の問題が作れる（番号は #1）", !err, err); }
-  const snap = createHash("sha256").update(JSON.stringify([...Array(120)].map((_, n) => [G.dailyList(day(n)), G.hardList(day(n))]))).digest("hex").slice(0, 16);
-  check("はじめの120日の今日の5問・上級は前と同じ（変えると過去の日の問題が変わる）", snap === "63bcfb2bcf69141b", snap);
+  const snap = createHash("sha256").update(JSON.stringify([...Array(55)].map((_, n) => [G.dailyList(day(n)), G.hardList(day(n))]))).digest("hex").slice(0, 16);
+  check("はじめの55日（〜2026-12-31）の今日の5問・上級は前と同じ（変えると過去の日の問題が変わる。第6周の2027-01-01 から並べ方を直した）", snap === "cec69a8312bc8227", snap);
+  {
+    // 第6周（2027-01-01）から、今日の問題の主役は前の7日に出ない（周のつなぎ目でも。game-fun の「前の7日の主役と同じ」の見張り）
+    let rep = 0, n = 0; const win = [];
+    for (let i = 0; i < 365; i++) { const m = G.dailyList(day(54 + i)).map(G.mainOf); if (i >= 1) m.forEach((t) => { n++; if (win.slice(-7).some((w) => w.includes(t))) rep++; }); win.push(m); }
+    check(`第6周（2027-01-01）からの1年、今日の問題の主役が前の7日と同じになるのは ${rep}/${n}（してよい・だめを両方入れる入れ替えのときだけ起きる。1%まで）`, rep <= n * 0.01, rep);
+  }
   check("乱数は sort の比較の中で引かない", !/sort\([^)]*r\(\)/.test(gameSrc + html));
   check("Math.random は練習・とことんの並びと回の名札だけ（game.js には無い・index.html に6か所）", !/Math\.random/.test(gameSrc + dataSrc) && (html.match(/Math\.random/g) || []).length === 6, (html.match(/Math\.random/g) || []).length);
 }

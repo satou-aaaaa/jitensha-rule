@@ -53,12 +53,23 @@
 
   // ---- 今日の5問・上級（場面の山を周ごとにちがう順に並べ、毎日5つずつ「主役」にする。前の周の終わりの3分の1は次の周のはじめの3分の1に置かない）----
   const POOL = SC.filter((t) => t.id <= DAILY_MAX_ID).map((t) => t.id);
+  const SPACED_CYC = 6;
   const perms = new Map();
   function permOf(tag, cyc) {
     const id = tag + ":" + cyc;
     if (perms.has(id)) return perms.get(id);
     let p = shuffle(POOL, rng(seedOf("jitensha:" + id)));
-    if (cyc > 0) {
+    if (tag === "d" && cyc >= SPACED_CYC) {
+      // 第6周（2026-12-31 の次の日）から：前の周の q 番目の場面は、次の周の q-2 番目より後に置く。同じ場面の間が 44 問（5問×8日強）以上あき、前の7日に戻らない。
+      // それまでの周は作ったときのまま（過去の日の問題を変えない）
+      const prev = permOf(tag, cyc - 1), R = rng(seedOf("jitensha-gap:" + id)), left = new Set(prev);
+      p = [];
+      for (let i = 0; i < prev.length; i++) {
+        const cand = prev.slice(0, i + 3).filter((x) => left.has(x));
+        const pick = cand[Math.floor(R() * cand.length)];
+        left.delete(pick); p.push(pick);
+      }
+    } else if (cyc > 0) {
       const prev = permOf(tag, cyc - 1), third = Math.floor(POOL.length / 3), tail = new Set(prev.slice(prev.length - third));
       const head = p.filter((x) => !tail.has(x)).slice(0, third);
       p = head.concat(p.filter((x) => !head.includes(x)));
@@ -76,12 +87,40 @@
     }
     return POOL.find((i) => !used.has(i));
   }
+  // 第6周から使う、日ごとの5つ（前の日から順に決めるので、同じ日はいつも同じ）
+  const spacedMemo = new Map(), spacedFix = new Map(); // spacedFix：先の日から取った場面と入れ替える印（日 → [[場所, 場面]]）
+  const spacedFirst = Math.floor((SPACED_CYC * POOL.length - KINDS.length) / KINDS.length) + 2; // 最初の日の番号（その日の5つに第6周の場面が入る）
+  const rawDay = (dn) => {
+    const items = KINDS.map((_, j) => { const p = (dn - 1) * KINDS.length + j; return permOf("d", Math.floor(p / POOL.length))[p % POOL.length]; });
+    (spacedFix.get(dn) || []).forEach(([j, t]) => { items[j] = t; });
+    return items;
+  };
+  function spacedItems(dn) {
+    for (let d = spacedFirst; d <= dn; d++) {
+      if (spacedMemo.has(d)) continue;
+      const items = rawDay(d), os = KINDS.map((x, i) => (x === "o" ? i : -1)).filter((i) => i >= 0), v = SC[items[os[0]]].a, last = os[os.length - 1];
+      if (os.every((i) => SC[items[i]].a === v)) {
+        const w = KINDS.map((_, i) => i).filter((i) => !os.includes(i) && SC[items[i]].a !== v)[0];
+        if (w !== undefined) [items[last], items[w]] = [items[w], items[last]];
+        else for (let f = 1; f <= 3; f++) { // 次の日から（なければ3日先まで）違う答えの場面を1つ取り、取られた場所には今の場面を置く
+          const nx = rawDay(d + f), j = nx.findIndex((t) => SC[t].a !== v);
+          if (j >= 0) { spacedFix.set(d + f, (spacedFix.get(d + f) || []).concat([[j, items[last]]])); items[last] = nx[j]; break; }
+        }
+      }
+      spacedMemo.set(d, items);
+    }
+    return spacedMemo.get(dn).slice();
+  }
   const dmemo = new Map();
   function dailyList(k) {
     if (dmemo.has(k)) return dmemo.get(k);
     const r = rng(seedOf("d:" + k)), start = (dayNo(k) - 1) * KINDS.length, used = new Set(), mains = [];
     // 主役を先に5つ決める。「してよい？だめ？」の3問には、してよい・だめを両方入れる
-    KINDS.forEach((kind, j) => {
+    if (start + KINDS.length > SPACED_CYC * POOL.length) {
+      // 第6周から：その日の5つは周の並びの5つそのまま（take で先の場面を取ると、次の日にも同じ場面が出た）。
+      // 「してよい？だめ？」が全部同じ答えになる日だけ、その日の中（なければ次の日の5つ）と1つ入れ替える
+      spacedItems(dayNo(k)).forEach((t) => { used.add(t); mains.push(t); });
+    } else KINDS.forEach((kind, j) => {
       const os = mains.filter((_, i) => KINDS[i] === "o").map((t) => SC[t].a), last = kind === "o" && os.length === 2 && os[0] === os[1];
       const t = take("d", start + j, used, last ? (i) => SC[i].a !== os[0] : null);
       used.add(t); mains.push(t);
